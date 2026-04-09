@@ -1,26 +1,14 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Calendar, DollarSign, BookOpen, TrendingUp, LogOut, Menu, X, Settings } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { Calendar, DollarSign, BookOpen, TrendingUp, Menu, X, Settings } from 'lucide-react';
+import { useTrip } from '../contexts/TripContext';
 import { iconButtonVariants } from '../utils/motionVariants';
 
 const Layout = ({ children }) => {
-  const { user, logout } = useAuth();
+  const { currentTrip } = useTrip();
   const location = useLocation();
-  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const handleSignOut = async () => {
-    try {
-      const result = await logout();
-      if (result.success) {
-        navigate('/login');
-      }
-    } catch (error) {
-      console.error('Erro ao fazer logout:', error);
-    }
-  };
 
   const navItems = [
     { path: '/roteiro', icon: Calendar, label: 'Roteiro' },
@@ -42,8 +30,12 @@ const Layout = ({ children }) => {
                 <span className="text-white font-bold text-lg">V</span>
               </div>
               <div className="hidden sm:block">
-                <h1 className="text-xl font-bold text-dark">Viagem Colaborativa</h1>
-                <p className="text-xs text-sand-500">{user?.displayName || user?.email}</p>
+                <h1 className="text-xl font-bold text-dark">
+                  {currentTrip?.name || 'Viagem Colaborativa'}
+                </h1>
+                <p className="text-xs text-sand-500">
+                  {currentTrip?.destination || 'Nenhuma viagem ativa'}
+                </p>
               </div>
             </div>
 
@@ -63,13 +55,6 @@ const Layout = ({ children }) => {
                   <span className="font-medium">{label}</span>
                 </Link>
               ))}
-              <button
-                onClick={handleSignOut}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl text-red-600 hover:bg-red-50 transition-all ml-2"
-              >
-                <LogOut className="w-5 h-5" />
-                <span className="font-medium">Sair</span>
-              </button>
             </nav>
 
             {/* Mobile menu button */}
@@ -120,19 +105,6 @@ const Layout = ({ children }) => {
                     </Link>
                   </motion.div>
                 ))}
-                <motion.button
-                  onClick={() => {
-                    handleSignOut();
-                    setMobileMenuOpen(false);
-                  }}
-                  className="flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all w-full"
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: navItems.length * 0.05, duration: 0.2 }}
-                >
-                  <LogOut className="w-5 h-5" />
-                  <span className="font-medium">Sair</span>
-                </motion.button>
               </motion.nav>
             )}
           </AnimatePresence>
@@ -140,20 +112,13 @@ const Layout = ({ children }) => {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 container-mobile py-4 md:py-6 pb-6 md:pb-6">
+      <main className="flex-1 container-mobile py-4 md:py-6 pb-20 md:pb-6">
         {children}
       </main>
-      
-      {/* Footer com versão */}
-      <footer className="bg-sand-100 border-t border-sand-300 py-2 px-4 text-center text-xs text-sand-600 md:hidden">
-        <span>v1.0.0</span>
-      </footer>
 
-      {/* Bottom Navigation (Mobile) - Hidden by default, show on hover/touch */}
+      {/* Bottom Navigation (Mobile) */}
       <nav 
-        className="md:hidden bg-white border-t border-sand-300 fixed bottom-0 left-0 right-0 z-50 safe-area-inset-bottom transition-all duration-300 translate-y-full hover:translate-y-0"
-        onTouchStart={(e) => e.currentTarget.classList.remove('translate-y-full')}
-        onTouchEnd={(e) => setTimeout(() => e.currentTarget.classList.add('translate-y-full'), 3000)}
+        className="md:hidden bg-white border-t border-sand-300 fixed bottom-0 left-0 right-0 z-50 safe-area-inset-bottom"
       >
         <div className="flex items-center justify-around py-2 pb-safe">
           {navItems.map(({ path, icon: Icon, label }) => (

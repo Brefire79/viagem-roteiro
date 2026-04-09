@@ -38,6 +38,15 @@ const CambioPage = () => {
     }
   }, [selectedCurrency]);
 
+  // Auto-salva a taxa no localStorage quando alterada manualmente
+  useEffect(() => {
+    if (rate && parseFloat(rate) > 0) {
+      const savedRates = JSON.parse(localStorage.getItem('currencyRates') || '{}');
+      savedRates[selectedCurrency] = parseFloat(rate).toFixed(4);
+      localStorage.setItem('currencyRates', JSON.stringify(savedRates));
+    }
+  }, [rate, selectedCurrency]);
+
   // Monitora status online/offline
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);

@@ -23,6 +23,9 @@ export default defineConfig({
         orientation: 'portrait-primary',
         start_url: '/',
         scope: '/',
+        lang: 'pt-BR',
+        dir: 'ltr',
+        categories: ['travel', 'lifestyle'],
         icons: [
           {
             src: 'icon-192.svg',
@@ -35,6 +38,18 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/svg+xml',
             purpose: 'any maskable'
+          }
+        ],
+        shortcuts: [
+          {
+            name: 'Roteiro',
+            url: '/roteiro',
+            description: 'Ver roteiro da viagem'
+          },
+          {
+            name: 'Financeiro',
+            url: '/financeiro',
+            description: 'Controle financeiro'
           }
         ]
       },

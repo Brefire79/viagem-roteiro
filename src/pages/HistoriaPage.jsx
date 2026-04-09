@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrip } from '../contexts/TripContext';
-import { useAuth } from '../contexts/AuthContext';
 import { BookOpen, Sparkles, Download, Copy, Check, Save, FileText, File } from 'lucide-react';
 import { format, differenceInDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -11,17 +10,22 @@ import { pdfExporter } from '../utils/pdfExporter';
 
 
 const HistoriaPage = () => {
-  const { user } = useAuth();
-  const { currentTrip, events, expenses, participants, participantsData } = useTrip();
+  const { currentTrip, events, expenses, participants } = useTrip();
   const [copied, setCopied] = useState(false);
   const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [manualStory, setManualStory] = useState("");
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   // Função para exportar PDF
   const handleExportPDF = async () => {
     if (!currentTrip || !tripStory) {
-      alert('Nenhuma história encontrada para exportar');
+      showToast('Nenhuma história encontrada para exportar', 'error');
       return;
     }
 
@@ -49,9 +53,9 @@ const HistoriaPage = () => {
     const success = await pdfExporter.exportTripStory(exportData, filename);
     
     if (success) {
-      alert('PDF exportado com sucesso!');
+      showToast('PDF exportado com sucesso!');
     } else {
-      alert('Erro ao exportar PDF. Tente novamente.');
+      showToast('Erro ao exportar PDF. Tente novamente.', 'error');
     }
   };
 
@@ -69,7 +73,6 @@ const HistoriaPage = () => {
     if (currentTrip.startDate && currentTrip.endDate) {
       let tripStart, tripEnd;
       
-      // Forçar interpretação como data local, não UTC
       if (typeof currentTrip.startDate === 'string') {
         const [year, month, day] = currentTrip.startDate.split('-').map(Number);
         tripStart = new Date(year, month - 1, day);
@@ -88,16 +91,18 @@ const HistoriaPage = () => {
         tripEnd = new Date(currentTrip.endDate);
       }
       
+      // Expandir margem para cobrir diferenças de fuso horário
       tripStart.setHours(0, 0, 0, 0);
       tripEnd.setHours(23, 59, 59, 999);
       
-      filteredEvents = events.filter(event => {
-        const eventDate = event.date?.toDate?.() || new Date(event.date);
-        return eventDate >= tripStart && eventDate <= tripEnd;
+      const inRange = events.filter(event => {
+        const d = event.date?.toDate?.() || new Date(event.date);
+        return d >= tripStart && d <= tripEnd;
       });
+      // Se todos os eventos caírem fora do período (pode ser diferença de fuso),
+      // usa todos sem filtro para não suprimir a história
+      filteredEvents = inRange.length > 0 ? inRange : events;
     }
-
-    if (filteredEvents.length === 0) return null;
 
     // Ordena eventos por data
     const sortedEvents = [...filteredEvents].sort((a, b) => {
@@ -167,7 +172,7 @@ const HistoriaPage = () => {
 
     // Lista de participantes
     const participantNames = participants
-      .map(id => participantsData[id]?.displayName || id.substring(0, 8))
+      .map(p => p.name)
       .join(', ');
 
     // Gera a história
@@ -179,17 +184,30 @@ const HistoriaPage = () => {
 
     story += `## 🗺️ Nosso Roteiro\n\n`;
 
-    // Eventos de voo
+    // Eventos de voo - mostra apenas saída e volta
     if (eventsByType.voo && eventsByType.voo.length > 0) {
+      const departFlight = eventsByType.voo[0];
+      const returnFlight = eventsByType.voo.length > 1 ? eventsByType.voo[eventsByType.voo.length - 1] : null;
+
       story += `### Voando Alto\n\n`;
-      story += `Nossa aventura começou com ${eventsByType.voo.length} ${eventsByType.voo.length === 1 ? 'voo' : 'voos'}, `;
-      story += `levando-nos através dos céus rumo ao destino dos nossos sonhos. `;
-      eventsByType.voo.forEach((event, index) => {
-        story += `${event.title}`;
-        if (event.location) story += ` em ${event.location}`;
-        if (index < eventsByType.voo.length - 1) story += '. ';
-      });
+
+      // Voo de saída
+      story += `**✈️ Ida:** ${departFlight.title}`;
+      if (departFlight.location) story += ` em ${departFlight.location}`;
+      const departDate = departFlight.date?.toDate?.() || new Date(departFlight.date);
+      story += ` - ${format(departDate, "d 'de' MMMM", { locale: ptBR })}`;
+      if (departFlight.time) story += ` às ${departFlight.time}`;
       story += `.\n\n`;
+
+      // Voo de volta
+      if (returnFlight) {
+        story += `**✈️ Volta:** ${returnFlight.title}`;
+        if (returnFlight.location) story += ` em ${returnFlight.location}`;
+        const returnDate = returnFlight.date?.toDate?.() || new Date(returnFlight.date);
+        story += ` - ${format(returnDate, "d 'de' MMMM", { locale: ptBR })}`;
+        if (returnFlight.time) story += ` às ${returnFlight.time}`;
+        story += `.\n\n`;
+      }
     }
 
     // Eventos de hospedagem
@@ -241,55 +259,6 @@ const HistoriaPage = () => {
       });
     story += `\n`;
 
-    // Cálculos financeiros detalhados por participante
-    const paidByPerson = expenses.reduce((acc, exp) => {
-      acc[exp.paidBy] = (acc[exp.paidBy] || 0) + Number(exp.amount);
-      return acc;
-    }, {});
-
-    const shouldPayPerPerson = expenses.reduce((acc, exp) => {
-      const splitCount = exp.splitBetween.length;
-      const amountPerPerson = Number(exp.amount) / splitCount;
-      
-      exp.splitBetween.forEach(personId => {
-        acc[personId] = (acc[personId] || 0) + amountPerPerson;
-      });
-      
-      return acc;
-    }, {});
-
-    const balance = {};
-    const allParticipants = [...new Set([...Object.keys(paidByPerson), ...Object.keys(shouldPayPerPerson)])];
-    
-    allParticipants.forEach(personId => {
-      const paid = paidByPerson[personId] || 0;
-      const shouldPay = shouldPayPerPerson[personId] || 0;
-      balance[personId] = paid - shouldPay;
-    });
-
-    // Resumo financeiro por pessoa
-    story += `### Resumo Financeiro por Participante\n\n`;
-    allParticipants.forEach(personId => {
-      const participantName = participantsData[personId]?.displayName || personId.substring(0, 8);
-      const paid = paidByPerson[personId] || 0;
-      const shouldPay = shouldPayPerPerson[personId] || 0;
-      const balanceAmount = balance[personId];
-
-      story += `**${participantName}**\n`;
-      story += `- Pagou: ${formatCurrency(paid)}\n`;
-      story += `- Deve pagar: ${formatCurrency(shouldPay)}\n`;
-      
-      if (balanceAmount > 0.01) {
-        story += `- 💚 Deve receber: ${formatCurrency(balanceAmount)}\n`;
-      } else if (balanceAmount < -0.01) {
-        story += `- 🔴 Deve pagar: ${formatCurrency(Math.abs(balanceAmount))}\n`;
-      } else {
-        story += `- ✅ Está quite\n`;
-      }
-      story += `\n`;
-    });
-    story += `\n`;
-
     // Conclusão
     story += `## ✨ Reflexões Finais\n\n`;
     story += `Esta viagem foi mais do que destinos visitados ou dinheiro gasto. `;
@@ -301,7 +270,7 @@ const HistoriaPage = () => {
     story += `*História gerada automaticamente em ${format(new Date(), "d 'de' MMMM 'de' yyyy", { locale: ptBR })}*\n`;
 
     return { text: story };
-  }, [currentTrip, currentTrip?.startDate, currentTrip?.endDate, events, expenses, participants, participantsData]);
+  }, [currentTrip, currentTrip?.startDate, currentTrip?.endDate, events, expenses, participants]);
 
   const handleCopy = async () => {
     if (tripStory) {
@@ -353,8 +322,7 @@ const HistoriaPage = () => {
   };
 
   const handleSaveAsPDF = () => {
-    // Placeholder para futura implementação com jsPDF ou similar
-    alert('🚧 Exportação em PDF será implementada em breve!\n\nPor enquanto, você pode:\n• Salvar como texto (.txt)\n• Salvar como Markdown (.md)\n• Copiar e colar em um editor de texto');
+    handleExportPDF();
     setShowSaveMenu(false);
   };
 
@@ -544,14 +512,14 @@ const HistoriaPage = () => {
 
                   <motion.button
                     onClick={handleSaveAsPDF}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-sand-50 transition-colors text-left opacity-60"
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-sand-50 transition-colors text-left"
                     whileHover={{ x: 4 }}
                     whileTap={{ scale: 0.98 }}
                   >
-                    <Download className="w-5 h-5 text-sand-400" />
+                    <Download className="w-5 h-5 text-ocean" />
                     <div>
                       <div className="font-medium text-dark">PDF (.pdf)</div>
-                      <div className="text-xs text-sand-500">Em breve 🚧</div>
+                      <div className="text-xs text-sand-500">Exportar como documento</div>
                     </div>
                   </motion.button>
                 </div>
@@ -641,6 +609,22 @@ const HistoriaPage = () => {
           Esta história é atualizada automaticamente conforme você adiciona eventos e despesas
         </p>
       </motion.div>
+
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-lg text-white font-semibold text-sm ${
+              toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'
+            }`}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+          >
+            {toast.message}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

@@ -8,54 +8,65 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Permitir acesso para usuários autenticados (desenvolvimento)
-    match /{document=**} {
-      allow read, write: if isSignedIn();
+    // Função para verificar se é o dono do recurso
+    function isOwner(uid) {
+      return request.auth.uid == uid;
     }
-  }
-}
-                       // Não permitir remover o criador
+    
+    // Função para verificar se é participante da viagem
+    function isParticipant(tripId) {
+      return isSignedIn() && 
+             request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.participants;
+    }
+    
+    // REGRAS PARA USUÁRIOS
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+    
+    // REGRAS PARA VIAGENS
+    match /trips/{tripId} {
+      allow read: if isSignedIn() && 
+                     request.auth.uid in resource.data.participants;
+      
+      allow create: if isSignedIn() && 
+                       request.auth.uid in request.resource.data.participants &&
+                       request.auth.uid == request.resource.data.createdBy;
+      
+      allow update: if isSignedIn() && 
+                       request.auth.uid in resource.data.participants &&
                        resource.data.createdBy in request.resource.data.participants;
       
-      // Permitir deletar apenas para o criador
-      allow delete: if isOwner(resource.data.createdBy);
+      allow delete: if isSignedIn() && isOwner(resource.data.createdBy);
     }
     
     // REGRAS PARA EVENTOS
     match /events/{eventId} {
-      // Permitir leitura para participantes da viagem
       allow read: if isParticipant(resource.data.tripId);
       
-      // Permitir criar para participantes da viagem
       allow create: if isSignedIn() && 
                        isParticipant(request.resource.data.tripId) &&
                        request.auth.uid == request.resource.data.createdBy;
       
-      // Permitir atualizar apenas para o criador ou participantes
       allow update: if isParticipant(resource.data.tripId);
       
-      // Permitir deletar apenas para o criador do evento
-      allow delete: if isOwner(resource.data.createdBy);
+      allow delete: if isParticipant(resource.data.tripId);
     }
     
     // REGRAS PARA DESPESAS
     match /expenses/{expenseId} {
-      // Permitir leitura para participantes da viagem
       allow read: if isParticipant(resource.data.tripId);
       
-      // Permitir criar para participantes da viagem
       allow create: if isSignedIn() && 
                        isParticipant(request.resource.data.tripId) &&
-                       // Validar que paidBy é um participante
-                       request.resource.data.paidBy in get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.participants &&
-                       // Validar que amount é positivo
                        request.resource.data.amount > 0;
       
-      // Permitir atualizar para participantes da viagem
       allow update: if isParticipant(resource.data.tripId) &&
                        request.resource.data.amount > 0;
       
-      // Permitir deletar para participantes da viagem
       allow delete: if isParticipant(resource.data.tripId);
     }
     

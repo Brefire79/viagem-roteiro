@@ -15,12 +15,9 @@ const STATIC_ASSETS = [
 
 // Instalação do Service Worker
 self.addEventListener('install', (event) => {
-  console.log('[SW] Instalando Service Worker versão:', CACHE_VERSION);
-  
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => {
-        console.log('[SW] Cache aberto');
         // Cacheia os arquivos estáticos adicionais
         const staticPromise = cache.addAll(STATIC_ASSETS);
         // Cacheia os arquivos injetados pelo Workbox
@@ -29,24 +26,18 @@ self.addEventListener('install', (event) => {
         
         return Promise.all([staticPromise, manifestPromise]);
       })
-      .then(() => self.skipWaiting()) // Ativa imediatamente
   );
 });
 
 // Ativação do Service Worker
 self.addEventListener('activate', (event) => {
-  console.log('[SW] Ativando Service Worker versão:', CACHE_VERSION);
-  
   event.waitUntil(
     caches.keys()
       .then(cacheNames => {
         return Promise.all(
           cacheNames
             .filter(cacheName => cacheName !== CACHE_NAME)
-            .map(cacheName => {
-              console.log('[SW] Deletando cache antigo:', cacheName);
-              return caches.delete(cacheName);
-            })
+            .map(cacheName => caches.delete(cacheName))
         );
       })
       .then(() => self.clients.claim()) // Assume controle imediato
@@ -69,10 +60,8 @@ self.addEventListener('fetch', (event) => {
   // Ignora requisições que não são GET
   if (event.request.method !== 'GET') return;
   
-  // Ignora requisições para Firebase e APIs externas
-  if (event.request.url.includes('firestore.googleapis.com') ||
-      event.request.url.includes('firebase') ||
-      event.request.url.includes('api.exchangerate')) {
+  // Ignora requisições para APIs externas
+  if (event.request.url.includes('api.exchangerate')) {
     return;
   }
 

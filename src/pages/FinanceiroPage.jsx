@@ -1,10 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrip } from '../contexts/TripContext';
-import { useAuth } from '../contexts/AuthContext';
 import { 
   Plus, Plane, Car, Hotel, MapPin, UtensilsCrossed, MoreHorizontal,
-  DollarSign, TrendingUp, Users, X, Edit2, Trash2, Receipt, Download
+  DollarSign, TrendingUp, X, Edit2, Trash2, Receipt, Download, Calendar
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -12,18 +11,22 @@ import { pageVariants, cardVariants, buttonVariants, modalOverlayVariants, modal
 import { pdfExporter } from '../utils/pdfExporter';
 
 const FinanceiroPage = () => {
-  const { user } = useAuth();
-  const { expenses, addExpense, updateExpense, deleteExpense, currentTrip, participants, participantsData } = useTrip();
+  const { expenses, addExpense, updateExpense, deleteExpense, currentTrip, participants } = useTrip();
   const [showModal, setShowModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
+  const [toast, setToast] = useState(null);
   const [formData, setFormData] = useState({
     category: 'aereo',
     description: '',
     amount: '',
-    paidBy: user?.uid || '',
     date: new Date().toISOString().split('T')[0],
     status: 'pago' // 'pago' ou 'pendente'
   });
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   // Categorias de despesas
   const categories = {
@@ -38,7 +41,7 @@ const FinanceiroPage = () => {
   // Função para exportar PDF
   const handleExportPDF = async () => {
     if (!currentTrip || !expenses.length) {
-      alert('Nenhuma despesa encontrada para exportar');
+      showToast('Nenhuma despesa encontrada para exportar', 'error');
       return;
     }
 
@@ -69,15 +72,15 @@ const FinanceiroPage = () => {
     const success = await pdfExporter.exportFinanceReport(exportData, filename);
     
     if (success) {
-      alert('PDF exportado com sucesso!');
+      showToast('PDF exportado com sucesso!');
     } else {
-      alert('Erro ao exportar PDF. Tente novamente.');
+      showToast('Erro ao exportar PDF. Tente novamente.', 'error');
     }
   };
 
   // Função auxiliar para pegar nome do participante
-  const getParticipantName = (uid) => {
-    return participantsData[uid]?.displayName || 'Carregando...';
+  const getParticipantName = (participantId) => {
+    return participants.find(p => p.id === participantId)?.name || 'Desconhecido';
   };
 
   // Função para ordenar despesas por data (crescente - mais antiga primeiro)
@@ -106,18 +109,6 @@ const FinanceiroPage = () => {
       const timeA = dateA.getTime();
       const timeB = dateB.getTime();
       
-      console.log('[DEBUG] Comparando datas no sort:', {
-        expenseADate: a.description,
-        dateAOriginal: a.date,
-        dateAConverted: dateA.toISOString(),
-        timeA,
-        expenseBDate: b.description,
-        dateBOriginal: b.date,
-        dateBConverted: dateB.toISOString(),
-        timeB,
-        result: timeA - timeB
-      });
-      
       return timeA - timeB;
     });
   };
@@ -138,54 +129,10 @@ const FinanceiroPage = () => {
       return acc;
     }, {});
 
-    // Total por pessoa (quanto cada um pagou - despesas pagas)
-    const paidByPerson = paidExpenses.reduce((acc, exp) => {
-      acc[exp.paidBy] = (acc[exp.paidBy] || 0) + Number(exp.amount);
-      return acc;
-    }, {});
-
-    // Quanto cada pessoa deveria pagar (divisão justa - despesas pagas)
-    const shouldPayPerPerson = paidExpenses.reduce((acc, exp) => {
-      const splitBetween = Array.isArray(exp.splitBetween) && exp.splitBetween.length > 0
-        ? exp.splitBetween
-        : [exp.paidBy];
-
-      const splitCount = splitBetween.length;
-      if (!splitCount) return acc;
-
-      const amountPerPerson = Number(exp.amount) / splitCount;
-      splitBetween.forEach(personId => {
-        acc[personId] = (acc[personId] || 0) + amountPerPerson;
-      });
-      
-      return acc;
-    }, {});
-
-    // Balanço final (quem deve/recebe)
-    const balance = {};
-    const allParticipants = [...new Set([...Object.keys(paidByPerson), ...Object.keys(shouldPayPerPerson)])];
-    
-    allParticipants.forEach(personId => {
-      const paid = paidByPerson[personId] || 0;
-      const shouldPay = shouldPayPerPerson[personId] || 0;
-      balance[personId] = paid - shouldPay;
-    });
-
-    console.log('[DEBUG] Cálculo de despesas:', {
-      despesasPagas: paidExpenses.length,
-      total,
-      paidByPerson,
-      shouldPayPerPerson,
-      balance
-    });
-
     return {
       total,
       totalPending,
-      byCategory,
-      paidByPerson,
-      shouldPayPerPerson,
-      balance
+      byCategory
     };
   }, [expenses]);
 
@@ -194,17 +141,12 @@ const FinanceiroPage = () => {
     
     // Validação
     if (!formData.date) {
-      alert('Por favor, selecione uma data para a despesa');
+      showToast('Por favor, selecione uma data para a despesa', 'error');
       return;
     }
 
     if (!formData.amount || Number(formData.amount) <= 0) {
-      alert('Digite um valor válido para a despesa');
-      return;
-    }
-
-    if (!formData.paidBy) {
-      alert('Por favor, selecione quem pagou');
+      showToast('Digite um valor válido para a despesa', 'error');
       return;
     }
 
@@ -213,31 +155,18 @@ const FinanceiroPage = () => {
     
     // Validação de valores numéricos
     if (isNaN(year) || isNaN(month) || isNaN(day)) {
-      alert('Data inválida. Verifique os valores inseridos.');
+      showToast('Data inválida. Verifique os valores inseridos.', 'error');
       return;
     }
     
     // Criar Date em UTC (meio-dia) para evitar problemas de fuso horário
     const utcDate = new Date(Date.UTC(year, month - 1, day, 12, 0));
     
-    console.log('[DEBUG] Salvando despesa:', {
-      descricao: formData.description,
-      valor: Number(formData.amount),
-      ano: year,
-      mes: month,
-      dia: day,
-      dateUTC: utcDate.toISOString(),
-      status: formData.status,
-      pagoPor: formData.paidBy
-    });
-    
     const expenseData = {
       ...formData,
       amount: Number(formData.amount),
       date: utcDate,
-      status: formData.status || 'pago',
-      // Valor atrelado apenas à pessoa que pagou
-      splitBetween: [formData.paidBy]
+      status: formData.status || 'pago'
     };
 
     let result;
@@ -249,8 +178,9 @@ const FinanceiroPage = () => {
 
     if (result.success) {
       handleCloseModal();
+      showToast(editingExpense ? 'Despesa atualizada!' : 'Despesa adicionada!');
     } else {
-      alert('Erro ao salvar despesa: ' + (result.error || 'Erro desconhecido'));
+      showToast('Erro ao salvar despesa: ' + (result.error || 'Erro desconhecido'), 'error');
     }
   };
 
@@ -276,22 +206,15 @@ const FinanceiroPage = () => {
         category: expense.category,
         description: expense.description,
         amount: expense.amount.toString(),
-        paidBy: expense.paidBy,
         date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
         status: expense.status || 'pago'
       });
     } else {
       setEditingExpense(null);
-      // Definir paidBy como primeiro participante ou usuário atual
-      const defaultPaidBy = participants && participants.length > 0 
-        ? participants[0] 
-        : (user?.uid || '');
-      
       setFormData({
         category: 'aereo',
         description: '',
         amount: '',
-        paidBy: defaultPaidBy,
         date: new Date().toISOString().split('T')[0],
         status: 'pago'
       });
@@ -305,9 +228,8 @@ const FinanceiroPage = () => {
   };
 
   const handleDeleteExpense = async (expenseId) => {
-    if (window.confirm('Tem certeza que deseja excluir esta despesa?')) {
-      await deleteExpense(expenseId);
-    }
+    await deleteExpense(expenseId);
+    showToast('Despesa excluída.');
   };
 
   const formatCurrency = (value) => {
@@ -328,11 +250,6 @@ const FinanceiroPage = () => {
       </div>
     );
   }
-
-  // Cálculo da situação do usuário atual
-  const userBalance = calculations.balance[user?.uid] || 0;
-  const userIsPositive = userBalance > 0;
-  const userIsZero = Math.abs(userBalance) < 0.01;
 
   return (
     <motion.div 
@@ -362,6 +279,22 @@ const FinanceiroPage = () => {
             >
               Veja quanto gastou, quanto deve e quanto tem a receber
             </motion.p>
+            {(currentTrip.startDate || currentTrip.endDate) && (
+              <motion.p
+                className="text-xs text-sand-400 mt-1 flex items-center gap-1"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.15 }}
+              >
+                <Calendar className="w-3 h-3" />
+                {currentTrip.startDate && currentTrip.endDate
+                  ? `${new Date(currentTrip.startDate + 'T12:00:00').toLocaleDateString('pt-BR')} — ${new Date(currentTrip.endDate + 'T12:00:00').toLocaleDateString('pt-BR')}`
+                  : currentTrip.startDate
+                  ? `A partir de ${new Date(currentTrip.startDate + 'T12:00:00').toLocaleDateString('pt-BR')}`
+                  : `Até ${new Date(currentTrip.endDate + 'T12:00:00').toLocaleDateString('pt-BR')}`
+                }
+              </motion.p>
+            )}
           </div>
           
           {/* Botão Exportar PDF */}
@@ -388,7 +321,7 @@ const FinanceiroPage = () => {
         transition={{ duration: 0.4 }}
       >
         <div className="text-center mb-4 md:mb-6">
-          <p className="text-xs md:text-sm opacity-80 uppercase tracking-wider mb-2">Total da Viagem</p>
+          <p className="text-xs md:text-sm opacity-80 uppercase tracking-wider mb-2">{currentTrip.name}</p>
           <motion.p 
             className="text-4xl md:text-5xl lg:text-6xl font-black"
             initial={{ scale: 0 }}
@@ -454,76 +387,6 @@ const FinanceiroPage = () => {
             </p>
           </motion.div>
         )}
-      </motion.div>
-
-      {/* 2️⃣ BLOCO "SUA SITUAÇÃO" */}
-      <motion.div 
-        className={`card mb-6 border-4 ${
-          userIsZero 
-            ? 'border-green-300 bg-green-50' 
-            : userIsPositive 
-            ? 'border-green-400 bg-green-50' 
-            : 'border-orange-400 bg-orange-50'
-        }`}
-        initial={{ opacity: 0, x: -50 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ delay: 0.5, type: 'spring' }}
-      >
-        <div className="text-center py-4 md:py-6">
-          <motion.div
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.7, type: 'spring', stiffness: 300 }}
-          >
-            {userIsZero ? (
-              <>
-                <div className="text-5xl md:text-6xl mb-3 md:mb-4">✅</div>
-                <h2 className="text-xl md:text-2xl lg:text-3xl font-black text-green-700 mb-2">
-                  Tudo certo!
-                </h2>
-                <p className="text-sm md:text-base lg:text-lg text-green-600 px-4">
-                  Você está quitado. Ninguém deve nada para você e você não deve nada.
-                </p>
-              </>
-            ) : userIsPositive ? (
-              <>
-                <div className="text-5xl md:text-6xl mb-3 md:mb-4">💚</div>
-                <h2 className="text-xl md:text-2xl lg:text-3xl font-black text-green-700 mb-2">
-                  Você tem a receber
-                </h2>
-                <motion.p 
-                  className="text-3xl md:text-4xl lg:text-5xl font-black text-green-600"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ delay: 0.9, type: 'spring' }}
-                >
-                  {formatCurrency(userBalance)}
-                </motion.p>
-                <p className="text-xs md:text-sm text-green-600 mt-2 px-4">
-                  Você pagou mais do que sua parte
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="text-5xl md:text-6xl mb-3 md:mb-4">💸</div>
-                <h2 className="text-xl md:text-2xl lg:text-3xl font-black text-orange-700 mb-2">
-                  Você deve
-                </h2>
-                <motion.p 
-                  className="text-3xl md:text-4xl lg:text-5xl font-black text-orange-600"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ delay: 0.9, type: 'spring' }}
-                >
-                  {formatCurrency(Math.abs(userBalance))}
-                </motion.p>
-                <p className="text-xs md:text-sm text-orange-600 mt-2 px-4">
-                  Outros pagaram por você
-                </p>
-              </>
-            )}
-          </motion.div>
-        </div>
       </motion.div>
 
       {/* Botão adicionar despesa */}
@@ -711,9 +574,7 @@ const FinanceiroPage = () => {
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <div className="text-sm text-sand-500">
-                        <span>Pago por: {getParticipantName(expense.paidBy)}</span>
-                      </div>
+                      <div></div>
                       <p className="text-xl font-bold text-ocean">
                         {formatCurrency(expense.amount)}
                       </p>
@@ -832,32 +693,6 @@ const FinanceiroPage = () => {
                 </div>
               </div>
 
-              {/* Quem pagou */}
-              <div>
-                <label className="block text-sm font-medium text-dark-100 mb-2">
-                  Quem pagou? *
-                </label>
-                {participants && participants.length > 0 ? (
-                  <select
-                    value={formData.paidBy}
-                    onChange={(e) => setFormData({ ...formData, paidBy: e.target.value })}
-                    className="input"
-                    required
-                  >
-                    <option value="">-- Selecione um participante --</option>
-                    {participants.map(participantId => (
-                      <option key={participantId} value={participantId}>
-                        {getParticipantName(participantId)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="input bg-gray-100 text-gray-600 cursor-not-allowed">
-                    Nenhum participante na viagem
-                  </div>
-                )}
-              </div>
-
               {/* Status do pagamento */}
               <div>
                 <label className="block text-sm font-medium text-dark-100 mb-2">
@@ -906,6 +741,22 @@ const FinanceiroPage = () => {
           </div>
         </div>
       )}
+
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-lg text-white font-semibold text-sm ${
+              toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'
+            }`}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+          >
+            {toast.message}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };
